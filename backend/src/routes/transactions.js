@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import { body, validationResult } from 'express-validator';
+import Transaction from '../models/Transaction.js';
+import auth from '../middleware/auth.js';
+const router = Router(); router.use(auth);
+const validate = (req,res,next) => { const e=validationResult(req); if(!e.isEmpty()) return res.status(400).json({message:e.array()[0].msg}); next(); };
+router.get('/', async (req,res,next)=>{ try { const { month, type, search }=req.query; const filter={user:req.userId}; if(type) filter.type=type; if(month && /^\d{4}-\d{2}$/.test(month)){const [y,m]=month.split('-').map(Number);filter.date={$gte:new Date(y,m-1,1),$lt:new Date(y,m,1)};} if(search) filter.title={$regex:search.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&'),$options:'i'}; const items=await Transaction.find(filter).sort({date:-1}).limit(500); res.json({items}); }catch(e){next(e);} });
+router.post('/', [body('type').isIn(['income','expense']),body('title').trim().notEmpty(),body('category').trim().notEmpty(),body('amount').isFloat({gt:0}),body('date').optional().isISO8601()],validate,async(req,res,next)=>{try{const item=await Transaction.create({...req.body,user:req.userId});res.status(201).json({item});}catch(e){next(e);}});
+router.put('/:id',async(req,res,next)=>{try{const allowed=['type','title','category','amount','date','note'];const update=Object.fromEntries(Object.entries(req.body).filter(([k])=>allowed.includes(k)));const item=await Transaction.findOneAndUpdate({_id:req.params.id,user:req.userId},update,{new:true,runValidators:true});if(!item)return res.status(404).json({message:'Transaction not found'});res.json({item});}catch(e){next(e);}});
+router.delete('/:id',async(req,res,next)=>{try{const item=await Transaction.findOneAndDelete({_id:req.params.id,user:req.userId});if(!item)return res.status(404).json({message:'Transaction not found'});res.json({message:'Transaction deleted'});}catch(e){next(e);}});
+export default router;

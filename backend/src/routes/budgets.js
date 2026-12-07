@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import mongoose from 'mongoose';
+import { body, validationResult } from 'express-validator';
+import Budget from '../models/Budget.js';
+import Transaction from '../models/Transaction.js';
+import auth from '../middleware/auth.js';
+const router=Router();router.use(auth);
+router.get('/',async(req,res,next)=>{try{const month=req.query.month||new Date().toISOString().slice(0,7);const budgets=await Budget.find({user:req.userId,month});const [y,m]=month.split('-').map(Number);const start=new Date(y,m-1,1),end=new Date(y,m,1);const spent=await Transaction.aggregate([{$match:{user:new mongoose.Types.ObjectId(req.userId),type:'expense',date:{$gte:start,$lt:end}}},{$group:{_id:'$category',total:{$sum:'$amount'}}}]);const map=new Map(spent.map(x=>[x._id,x.total]));res.json({items:budgets.map(b=>({...b.toObject(),spent:map.get(b.category)||0}))});}catch(e){next(e);}});
+router.post('/',[body('category').trim().notEmpty(),body('monthlyLimit').isFloat({gt:0}),body('month').matches(/^\d{4}-\d{2}$/)],async(req,res,next)=>{const e=validationResult(req);if(!e.isEmpty())return res.status(400).json({message:e.array()[0].msg});try{const item=await Budget.findOneAndUpdate({user:req.userId,category:req.body.category,month:req.body.month},{$set:{monthlyLimit:req.body.monthlyLimit}},{new:true,upsert:true,runValidators:true});res.status(201).json({item});}catch(err){next(err);}});
+router.delete('/:id',async(req,res,next)=>{try{const b=await Budget.findOneAndDelete({_id:req.params.id,user:req.userId});if(!b)return res.status(404).json({message:'Budget not found'});res.json({message:'Budget deleted'});}catch(e){next(e);}});
+export default router;
